@@ -19,3 +19,23 @@ test("home page links match PRODUCT_URL and SOCIAL_PROFILES", () => {
   assert.ok(hrefs.has(PRODUCT_URL), `missing ${PRODUCT_URL}`);
   for (const url of SOCIAL_PROFILES) assert.ok(hrefs.has(url), `missing ${url}`);
 });
+
+test("og-image colour constants mirror the dark @theme tokens in globals.css", () => {
+  const css = read("src/app/globals.css");
+  const theme = css.slice(css.indexOf("@theme"), css.indexOf("}", css.indexOf("@theme")));
+  const token = (name) => theme.match(new RegExp(`--color-${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
+  const og = read("src/lib/og-image.tsx");
+  const constant = (name) => og.match(new RegExp(`const ${name} = "(#[0-9a-f]{6})"`, "i"))?.[1];
+  const pairs = {
+    BG: "bg",
+    BORDER: "border",
+    TEXT: "text",
+    TEXT_SECONDARY: "text-secondary",
+    TEXT_MUTED: "text-muted",
+    LIME: "lime",
+  };
+  for (const [ogName, cssName] of Object.entries(pairs)) {
+    assert.ok(constant(ogName), `og-image.tsx is missing ${ogName}`);
+    assert.equal(constant(ogName).toLowerCase(), token(cssName)?.toLowerCase(), ogName);
+  }
+});
