@@ -6,7 +6,7 @@
  *
  *   pnpm verify:agent                  build, then run these checks
  *   pnpm test:agent                    run against an existing build
- *   CHECK_EXTERNAL=1 pnpm test:agent   also probe the app/docs endpoints linked from
+ *   CHECK_EXTERNAL=1 pnpm test:agent   also probe the Infiniview URLs linked from
  *                                      llms.txt (needs network; run before merging)
  */
 import assert from "node:assert/strict";
@@ -19,8 +19,7 @@ const root = new URL("..", import.meta.url);
 const require = createRequire(import.meta.url);
 
 const SITE_URL = "https://infiniflop.com";
-// Origin of the absolute links in llms.txt (decided: infiniview.dev).
-const AGENT_URL = "https://infiniview.dev";
+const PRODUCT_URL = "https://infiniview.dev";
 const SIGNAL = "search=yes, ai-input=yes, ai-train=no";
 // Decided policy: no AI training on marketing pages (this site), so ai-train=no.
 // Training-only tokens are disallowed; search and user-triggered tokens stay
@@ -184,9 +183,9 @@ describe("llms.txt", () => {
     assert.match(lines[0], /^# \S/, "first line must be an H1");
     assert.equal(text.match(/^# /gm).length, 1, "exactly one H1");
     assert.match(lines[2], /^> \S/, "blockquote summary follows the H1");
-    assert.ok(lines.includes(`Base URL: ${AGENT_URL}`), "Base URL line");
+    assert.ok(lines.includes(`Base URL: ${SITE_URL}`), "Base URL line");
     const sections = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-    for (const name of ["Product", "Docs", "API and MCP", "Agent access", "Policies"]) {
+    for (const name of ["Product", "Docs", "Policies"]) {
       assert.ok(sections.includes(name), `missing section: ${name}`);
     }
     assert.ok(links.length >= 8, "expected a populated link list");
@@ -200,30 +199,26 @@ describe("llms.txt", () => {
     }
   });
 
-  it("points at the Infiniview app and docs hosts for agent discovery", () => {
+  it("points product entries at infiniview.dev and only at URLs verified live", () => {
     const urls = new Set(links.map((l) => l.url));
     for (const url of [
-      "https://app.infiniview.dev/auth.md",
-      "https://app.infiniview.dev/.well-known/api-catalog",
-      "https://app.infiniview.dev/mcp",
-      "https://app.infiniview.dev/api/v1/openapi.json",
-      "https://app.infiniview.dev/llms.txt",
-      "https://docs.infiniview.dev/llms.txt",
+      PRODUCT_URL,
+      `${PRODUCT_URL}/llms.txt`,
+      `${PRODUCT_URL}/pricing`,
+      "https://docs.infiniview.dev/",
     ]) {
-      assert.ok(urls.has(url), `missing discovery link: ${url}`);
+      assert.ok(urls.has(url), `missing product link: ${url}`);
     }
+    // Not live as of Dec 10 2026 (302 to /preview, or 404): keep out until they resolve.
+    assert.doesNotMatch(text, /app\.infiniview\.dev|docs\.infiniview\.dev\/llms\.txt/);
   });
 
-  it("links the Markdown home page at /index.md on the infiniview.dev domain", () => {
-    assert.ok(
-      links.some((l) => l.url === `${AGENT_URL}/index.md`),
-      "missing /index.md link",
-    );
-    assert.doesNotMatch(text, /infiniflop\.com/, "llms.txt must use infiniview.dev, not infiniflop.com");
+  it("links the Markdown home page at /index.md on the canonical infiniflop.com", () => {
+    assert.ok(links.some((l) => l.url === `${SITE_URL}/index.md`), "missing /index.md link");
   });
 
   it("serves every on-site link with a sensible status and content type", async () => {
-    const own = links.filter((l) => l.url.startsWith(`${AGENT_URL}/`) || l.url === AGENT_URL);
+    const own = links.filter((l) => l.url.startsWith(`${SITE_URL}/`) || l.url === SITE_URL);
     assert.ok(own.length >= 3, "expected several on-site links");
     for (const l of own) {
       const res = await get(new URL(l.url).pathname);
@@ -239,29 +234,19 @@ describe("llms.txt", () => {
     assert.doesNotMatch(text, /quantum/i);
   });
 
-  // Off-site checks need network and the app/docs repos to be live, so they are
+  // Off-site checks need network and the Infiniview hosts to be live, so they are
   // opt-in. Redirects are not followed: a login redirect must not count as OK.
+  const HTML = /^text\/html(?:\s*;|$)/;
   const EXTERNAL = {
-    "https://docs.infiniview.dev/llms.txt": { status: 200, type: /^text\/(?:plain|markdown)(?:\s*;|$)/, body: /^# \S/ },
-    "https://app.infiniview.dev/llms.txt": { status: 200, type: /^text\/(?:plain|markdown)(?:\s*;|$)/, body: /^# \S/ },
-    "https://app.infiniview.dev/auth.md": { status: 200, type: /^text\/markdown(?:\s*;|$)/, body: /\S/ },
-    "https://app.infiniview.dev/.well-known/api-catalog": {
-      status: 200,
-      type: /^application\/linkset\+json(?:\s*;|$)/,
-      json: (j) => Array.isArray(j.linkset),
-    },
-    "https://app.infiniview.dev/api/v1/openapi.json": {
-      status: 200,
-      type: /^application\/json(?:\s*;|$)/,
-      json: (j) => typeof j.openapi === "string" && /^3\.1/.test(j.openapi),
-    },
-    // Unauthenticated MCP must challenge, pointing at protected-resource metadata (RFC 9728).
-    "https://app.infiniview.dev/mcp": { status: 401, wwwAuthenticate: /^Bearer\b[^]*\bresource_metadata="https:\/\/[^"\s]+"/i },
+    [PRODUCT_URL]: { status: 200, type: HTML },
+    [`${PRODUCT_URL}/llms.txt`]: { status: 200, type: /^text\/(?:plain|markdown)(?:\s*;|$)/, body: /^# \S/ },
+    [`${PRODUCT_URL}/pricing`]: { status: 200, type: HTML },
+    "https://docs.infiniview.dev/": { status: 200, type: HTML },
   };
 
-  it("optionally checks each app/docs endpoint is live and well-formed (CHECK_EXTERNAL=1)", { skip: !process.env.CHECK_EXTERNAL }, async () => {
+  it("optionally checks each Infiniview URL is live and well-formed (CHECK_EXTERNAL=1)", { skip: !process.env.CHECK_EXTERNAL }, async () => {
     const failures = [];
-    const hosts = /^https:\/\/(app|docs)\.infiniview\.dev\//;
+    const hosts = /^https:\/\/(?:docs\.)?infiniview\.dev(?:\/|$)/;
     for (const l of links.filter((l) => hosts.test(l.url))) {
       const want = EXTERNAL[l.url];
       if (!want) {
@@ -281,11 +266,11 @@ describe("llms.txt", () => {
         failures.push(`${l.url}: ${err.message}`);
       }
     }
-    assert.deepEqual(failures, [], "app/docs endpoints linked from llms.txt that are not live or well-formed yet");
+    assert.deepEqual(failures, [], "Infiniview URLs linked from llms.txt that are not live or well-formed");
   });
 
-  it("has an external expectation for every app/docs link in llms.txt", () => {
-    for (const l of links.filter((l) => /^https:\/\/(app|docs)\.infiniview\.dev\//.test(l.url))) {
+  it("has an external expectation for every Infiniview link in llms.txt", () => {
+    for (const l of links.filter((l) => /^https:\/\/(?:docs\.)?infiniview\.dev(?:\/|$)/.test(l.url))) {
       assert.ok(EXTERNAL[l.url], `add an EXTERNAL expectation for ${l.url}`);
     }
   });

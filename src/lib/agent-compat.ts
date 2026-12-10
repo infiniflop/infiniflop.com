@@ -10,6 +10,7 @@ import {
   PRODUCT_NAME,
   PRODUCT_URL,
   SITE_NAME,
+  SITE_URL,
   SOCIAL_PROFILES,
   absoluteUrl,
   markdownPath,
@@ -67,65 +68,41 @@ export const AI_CRAWLERS: ReadonlyArray<{ token: string; purpose: CrawlerPurpose
 ];
 
 /**
- * Infiniview endpoints that live on other hosts (owned by the app and docs
- * repos, not this one). Linked from llms.txt for discovery only; nothing here
- * fetches them. Verify they are live before this ships: see
- * tests/agent-compat.test.mjs (CHECK_EXTERNAL=1).
+ * Infiniview URLs on other hosts (owned by the product and docs repos, not this
+ * one), linked from llms.txt for discovery. Only URLs that returned a real 200
+ * on Dec 10 2026 are listed; nothing here fetches them. Re-check with
+ * `CHECK_EXTERNAL=1 pnpm test:agent` (tests/agent-compat.test.mjs).
+ *
+ * Deliberately not linked because they do not resolve yet: every
+ * app.infiniview.dev URL (/llms.txt, /mcp, /api/v1/openapi.json,
+ * /.well-known/api-catalog, /auth.md all 302 to infiniview.dev/preview) and
+ * docs.infiniview.dev/llms.txt (404). Add them back when they are live.
  */
-export const APP_ORIGIN = "https://app.infiniview.dev";
 export const DOCS_ORIGIN = "https://docs.infiniview.dev";
 
 export const AGENT_ENDPOINTS = [
   {
-    title: "Infiniview docs index",
-    url: `${DOCS_ORIGIN}/llms.txt`,
-    note: "Curated index of the documentation as Markdown links",
+    title: "Infiniview llms.txt",
+    url: `${PRODUCT_URL}/llms.txt`,
+    note: "The product's own index for agents",
+    section: "product",
+  },
+  {
+    title: "Infiniview pricing",
+    url: `${PRODUCT_URL}/pricing`,
+    note: "Plans and pricing",
+    section: "product",
+  },
+  {
+    title: "Infiniview docs",
+    url: `${DOCS_ORIGIN}/`,
+    note: "Product documentation",
     section: "docs",
-  },
-  {
-    title: "Infiniview app index",
-    url: `${APP_ORIGIN}/llms.txt`,
-    note: "Orientation for agents that land on the app host",
-    section: "docs",
-  },
-  {
-    title: "MCP server",
-    url: `${APP_ORIGIN}/mcp`,
-    note: "Remote Model Context Protocol endpoint (OAuth 2.1)",
-    section: "api",
-  },
-  {
-    title: "OpenAPI description",
-    url: `${APP_ORIGIN}/api/v1/openapi.json`,
-    note: "REST API, OpenAPI 3.1",
-    section: "api",
-  },
-  {
-    title: "API catalog",
-    url: `${APP_ORIGIN}/.well-known/api-catalog`,
-    note: "RFC 9727 linkset pointing at the API description and docs",
-    section: "api",
-  },
-  {
-    title: "Agent sign-up (auth.md)",
-    url: `${APP_ORIGIN}/auth.md`,
-    note: "How an agent registers on behalf of a user (invite only during early access)",
-    section: "agent",
   },
 ] as const;
 
 /** Pages with a Markdown mirror. Keep in step with SITE_PATHS in site.ts. */
 export const MARKDOWN_PAGES = ["/"] as const;
-
-/**
- * Origin used for the absolute links in llms.txt and the Markdown mirror's
- * agent pointers (decided by Arav: infiniview.dev, not SITE_URL). The mirror's
- * canonical Link, robots.txt Sitemap line and sitemap.xml stay on SITE_URL so
- * they match the HTML page's canonical URL.
- */
-export function agentUrl(path: string): string {
-  return path === "/" ? PRODUCT_URL : `${PRODUCT_URL}${path}`;
-}
 
 /* -------------------------------------------------------------------------- */
 /* Response helpers                                                           */
@@ -206,31 +183,24 @@ export function llmsTxt(): string {
     "",
     `> ${SITE_NAME} builds developer tools. ${PRODUCT_NAME} is AI-powered code review and security testing that probes and stress-tests code in cloud sandboxes. It scans web apps, TUIs, APIs, backends, CLIs and packages (not native apps). ${PRODUCT_NAME} is in early access and invite only.`,
     "",
-    `Base URL: ${PRODUCT_URL}`,
+    `Base URL: ${SITE_URL}`,
     "",
-    `This site is a single page. The product, documentation, API and MCP server live on ${PRODUCT_NAME} hosts, linked below. ${PRODUCT_NAME} accounts are invite only during early access: an agent signs up on behalf of an existing user, who approves it, and agents cannot request invites for people. Ask your user to request an invite at ${PRODUCT_URL}.`,
+    `This site is the ${SITE_NAME} company page, a single page saying we are building ${PRODUCT_NAME}. ${SITE_NAME} is the parent company; the product and its documentation live on ${PRODUCT_NAME} hosts, linked below. ${PRODUCT_NAME} is invite only during early access: ask your user to request an invite at ${PRODUCT_URL}.`,
     "",
     "## Product",
     "",
-    link(SITE_NAME, agentUrl(markdownPath("/")), "Home page as Markdown: who we are and what we are building"),
+    link(SITE_NAME, absoluteUrl(markdownPath("/")), "Home page as Markdown: who we are and what we are building"),
     link(PRODUCT_NAME, PRODUCT_URL, "Product site (early access, invite only)"),
+    ...fromSection("product"),
     "",
     "## Docs",
     "",
     ...fromSection("docs"),
     "",
-    "## API and MCP",
-    "",
-    ...fromSection("api"),
-    "",
-    "## Agent access",
-    "",
-    ...fromSection("agent"),
-    "",
     "## Policies",
     "",
-    link("robots.txt", agentUrl("/robots.txt"), `Crawler rules and Content Signals (${contentSignalValue()})`),
-    link("Sitemap", agentUrl("/sitemap.xml"), "Indexable pages"),
+    link("robots.txt", absoluteUrl("/robots.txt"), `Crawler rules and Content Signals (${contentSignalValue()})`),
+    link("Sitemap", absoluteUrl("/sitemap.xml"), "Indexable pages"),
     "",
     "## Optional",
     "",
@@ -262,8 +232,8 @@ export function homeMarkdown(): string {
     "",
     "## For agents",
     "",
-    `- [llms.txt](${agentUrl("/llms.txt")}): index of this site and the ${PRODUCT_NAME} agent endpoints`,
-    `- [robots.txt](${agentUrl("/robots.txt")}): crawler rules and Content Signals`,
+    `- [llms.txt](${absoluteUrl("/llms.txt")}): index of this site and the ${PRODUCT_NAME} product and docs`,
+    `- [robots.txt](${absoluteUrl("/robots.txt")}): crawler rules and Content Signals`,
     "",
   ].join("\n");
 }
