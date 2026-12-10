@@ -5,13 +5,12 @@
  *
  *   pnpm verify:agent                  build, then run these checks
  *   pnpm test:agent                    run against an existing build
- *   CHECK_EXTERNAL=1 pnpm test:agent   also fetch every off-site llms.txt link
- *                                      (needs network; run before merging)
+ *   CHECK_EXTERNAL=1 pnpm test:agent   also probe the app/docs endpoints linked from
+ *                                      llms.txt (needs network; run before merging)
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import net from "node:net";
 import { createRequire } from "node:module";
 import { after, before, describe, it } from "node:test";
 
@@ -29,32 +28,23 @@ let server;
 let base;
 let serverLog = "";
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
-}
-
 async function get(path, init) {
   return fetch(new URL(path, base), { redirect: "manual", ...init });
 }
 
-/** Split a robots.txt into { agents: [...], rules: [[name, value], ...] } groups. */
+/**
+ * Split a robots.txt into { agents: [...], rules: [[name, value], ...] } groups.
+ * A new group starts at a User-agent line that follows a rule, with or without
+ * a blank line between them (RFC 9309), so a dropped separator cannot merge
+ * two groups.
+ */
 function parseRobots(text) {
   const groups = [];
   const sitemaps = [];
   let current = null;
   for (const raw of text.split("\n")) {
     const line = raw.replace(/#.*$/, "").trim();
-    if (!line) {
-      current = null;
-      continue;
-    }
+    if (!line) continue;
     const idx = line.indexOf(":");
     assert.ok(idx > 0, `unparseable robots.txt line: ${raw}`);
     const name = line.slice(0, idx).trim().toLowerCase();
@@ -62,7 +52,7 @@ function parseRobots(text) {
     if (name === "sitemap") {
       sitemaps.push(value);
     } else if (name === "user-agent") {
-      if (!current) groups.push((current = { agents: [], rules: [] }));
+      if (!current || current.rules.length > 0) groups.push((current = { agents: [], rules: [] }));
       current.agents.push(value);
     } else {
       assert.ok(current, `rule before any User-agent: ${raw}`);
@@ -77,10 +67,9 @@ before(async () => {
     existsSync(new URL(".next/BUILD_ID", root)),
     "no production build found: run `pnpm verify:agent` (or `pnpm build` first)",
   );
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
   const nextBin = require.resolve("next/dist/bin/next");
-  server = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(port)], {
+  // -p 0 lets the OS pick the port, so there is no check-then-bind race.
+  server = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", "0"], {
     cwd: root,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -90,10 +79,14 @@ before(async () => {
   const deadline = Date.now() + 30_000;
   for (;;) {
     if (server.exitCode !== null) assert.fail(`next start exited early:\n${serverLog}`);
-    try {
-      if ((await fetch(`${base}/robots.txt`)).status === 200) break;
-    } catch {
-      // not listening yet
+    const m = /Local:\s+(http:\/\/127\.0\.0\.1:\d+)/.exec(serverLog);
+    if (m) {
+      base = m[1];
+      try {
+        if ((await fetch(`${base}/robots.txt`)).status === 200) break;
+      } catch {
+        // not accepting connections yet
+      }
     }
     assert.ok(Date.now() < deadline, `next start did not become ready:\n${serverLog}`);
     await new Promise((r) => setTimeout(r, 150));
@@ -129,19 +122,27 @@ describe("robots.txt", () => {
     ]);
   });
 
-  it("has an explicit group per AI crawler, repeating the signal (groups do not inherit)", async () => {
+  it("has an explicit group per AI crawler with exactly the expected directives", async () => {
     const { groups } = parseRobots(await (await get("/robots.txt")).text());
     for (const token of [...TRAIN_ONLY, ...ALLOWED]) {
       const matches = groups.filter((g) => g.agents.includes(token));
       assert.equal(matches.length, 1, `expected exactly one group for ${token}`);
-      const rules = Object.fromEntries(matches[0].rules);
-      assert.equal(rules["content-signal"], SIGNAL, `${token} signal`);
-      assert.equal(
-        rules.disallow === "/" ? "block" : rules.allow === "/" ? "allow" : "other",
-        TRAIN_ONLY.includes(token) ? "block" : "allow",
-        `${token} access`,
+      assert.deepEqual(matches[0].agents, [token], `${token} group must not be shared`);
+      // Groups do not inherit from `*`, so each repeats the signal.
+      assert.deepEqual(
+        matches[0].rules,
+        [
+          ["content-signal", SIGNAL],
+          TRAIN_ONLY.includes(token) ? ["disallow", "/"] : ["allow", "/"],
+        ],
+        token,
       );
     }
+  });
+
+  it("parses groups strictly (a missing blank line cannot merge two groups)", () => {
+    const { groups } = parseRobots("User-agent: A\nDisallow: /\nUser-agent: B\nAllow: /\n");
+    assert.deepEqual(groups.map((g) => g.agents), [["A"], ["B"]]);
   });
 
   it("links the sitemap by absolute URL", async () => {
@@ -226,17 +227,55 @@ describe("llms.txt", () => {
     assert.doesNotMatch(text, /quantum/i);
   });
 
-  it("optionally resolves every off-site link (CHECK_EXTERNAL=1)", { skip: !process.env.CHECK_EXTERNAL }, async () => {
+  // Off-site checks need network and the app/docs repos to be live, so they are
+  // opt-in. Redirects are not followed: a login redirect must not count as OK.
+  const EXTERNAL = {
+    "https://docs.infiniview.dev/llms.txt": { status: 200, type: /^text\/(plain|markdown)/, body: /^# \S/ },
+    "https://app.infiniview.dev/llms.txt": { status: 200, type: /^text\/(plain|markdown)/, body: /^# \S/ },
+    "https://app.infiniview.dev/auth.md": { status: 200, type: /^text\/markdown/, body: /\S/ },
+    "https://app.infiniview.dev/.well-known/api-catalog": {
+      status: 200,
+      type: /^application\/linkset\+json/,
+      json: (j) => Array.isArray(j.linkset),
+    },
+    "https://app.infiniview.dev/api/v1/openapi.json": {
+      status: 200,
+      type: /^application\/json/,
+      json: (j) => typeof j.openapi === "string" && /^3\.1/.test(j.openapi),
+    },
+    // Unauthenticated MCP must challenge, pointing at protected-resource metadata (RFC 9728).
+    "https://app.infiniview.dev/mcp": { status: 401, wwwAuthenticate: /Bearer[^]*resource_metadata=/i },
+  };
+
+  it("optionally checks each app/docs endpoint is live and well-formed (CHECK_EXTERNAL=1)", { skip: !process.env.CHECK_EXTERNAL }, async () => {
     const failures = [];
-    for (const l of links.filter((l) => !l.url.startsWith(SITE_URL))) {
+    const hosts = /^https:\/\/(app|docs)\.infiniview\.dev\//;
+    for (const l of links.filter((l) => hosts.test(l.url))) {
+      const want = EXTERNAL[l.url];
+      if (!want) {
+        failures.push(`${l.url}: no expectation defined in EXTERNAL`);
+        continue;
+      }
       try {
-        const res = await fetch(l.url, { redirect: "follow", signal: AbortSignal.timeout(15_000) });
-        if (res.status >= 400) failures.push(`${l.url} -> ${res.status}`);
+        const res = await fetch(l.url, { redirect: "manual", signal: AbortSignal.timeout(15_000) });
+        const type = res.headers.get("content-type") ?? "";
+        if (res.status !== want.status) failures.push(`${l.url}: status ${res.status}, want ${want.status}`);
+        else if (want.type && !want.type.test(type)) failures.push(`${l.url}: content-type ${type}`);
+        else if (want.wwwAuthenticate && !want.wwwAuthenticate.test(res.headers.get("www-authenticate") ?? "")) {
+          failures.push(`${l.url}: missing WWW-Authenticate resource_metadata challenge`);
+        } else if (want.body && !want.body.test(await res.text())) failures.push(`${l.url}: unexpected body`);
+        else if (want.json && !want.json(await res.json())) failures.push(`${l.url}: unexpected JSON shape`);
       } catch (err) {
-        failures.push(`${l.url} -> ${err.message}`);
+        failures.push(`${l.url}: ${err.message}`);
       }
     }
-    assert.deepEqual(failures, [], "off-site llms.txt links that do not resolve yet");
+    assert.deepEqual(failures, [], "app/docs endpoints linked from llms.txt that are not live or well-formed yet");
+  });
+
+  it("has an external expectation for every app/docs link in llms.txt", () => {
+    for (const l of links.filter((l) => /^https:\/\/(app|docs)\.infiniview\.dev\//.test(l.url))) {
+      assert.ok(EXTERNAL[l.url], `add an EXTERNAL expectation for ${l.url}`);
+    }
   });
 });
 
@@ -287,10 +326,39 @@ describe("HTML page discovery and Accept negotiation", () => {
     assert.match(await res.text(), /^# Infiniflop Labs\n/);
   });
 
-  it("keeps HTML for browsers and for Accept: */*", async () => {
-    for (const accept of ["*/*", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"]) {
+  // Next overwrites Vary on prerendered HTML, so this does not hold yet. A todo
+  // test reports the gap without failing the suite, and starts passing if Next
+  // (or a later change) fixes it. Re-check on a real Vercel deploy.
+  it("HTML response also varies on Accept", { todo: "Next overwrites Vary on prerendered HTML" }, async () => {
+    const res = await get("/", { headers: { Accept: "text/html" } });
+    assert.match(res.headers.get("vary") ?? "", /\bAccept\b(?!-)/);
+  });
+
+  const negotiation = [
+    // [Accept header, expected representation]
+    ["text/markdown", "md"],
+    ["Text/Markdown", "md"],
+    ["text/markdown;q=0.9, text/html;q=0.8", "md"],
+    ["text/html, text/markdown", "md"], // explicit and tied: markdown
+    ["text/html;q=1, text/markdown;q=0.1", "html"],
+    ["text/html, text/markdown;q=0", "html"],
+    ["text/markdown-extra, text/html", "html"],
+    ["text/*", "html"],
+    ["*/*", "html"],
+    ["text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "html"],
+  ];
+  for (const [accept, want] of negotiation) {
+    it(`Accept: ${accept} -> ${want}`, async () => {
       const res = await get("/", { headers: { Accept: accept } });
-      assert.match(res.headers.get("content-type") ?? "", /^text\/html/, accept);
-    }
+      assert.equal(res.status, 200);
+      const type = res.headers.get("content-type") ?? "";
+      if (want === "md") assert.equal(type, "text/markdown; charset=utf-8");
+      else assert.match(type, /^text\/html/);
+    });
+  }
+
+  it("serves HTML when there is no Accept header", async () => {
+    const res = await get("/", { headers: { Accept: "" } });
+    assert.match(res.headers.get("content-type") ?? "", /^text\/html/);
   });
 });

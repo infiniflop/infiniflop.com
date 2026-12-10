@@ -108,7 +108,7 @@ export const AGENT_ENDPOINTS = [
   {
     title: "Agent sign-up (auth.md)",
     url: `${APP_ORIGIN}/auth.md`,
-    note: "How an agent registers on behalf of a user",
+    note: "How an agent registers on behalf of a user (invite only during early access)",
     section: "agent",
   },
 ] as const;
@@ -197,7 +197,7 @@ export function llmsTxt(): string {
     "",
     `Base URL: ${SITE_URL}`,
     "",
-    `This site is a single page. The product, documentation, API and MCP server live on ${PRODUCT_NAME} hosts, linked below.`,
+    `This site is a single page. The product, documentation, API and MCP server live on ${PRODUCT_NAME} hosts, linked below. ${PRODUCT_NAME} accounts are invite only during early access: an agent signs up on behalf of an existing user, who approves it, and agents cannot request invites for people. Ask your user to request an invite at ${PRODUCT_URL}.`,
     "",
     "## Product",
     "",
@@ -215,8 +215,6 @@ export function llmsTxt(): string {
     "## Agent access",
     "",
     ...fromSection("agent"),
-    "",
-    `${PRODUCT_NAME} accounts are invite only during early access. An agent signs up on behalf of an existing user, who approves it; agents cannot request invites for people. Ask your user to request an invite at ${PRODUCT_URL}.`,
     "",
     "## Policies",
     "",
