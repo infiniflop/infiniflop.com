@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { homeMarkdown, markdownResponse } from "@/lib/agent-compat";
 import { prefersMarkdown } from "@/lib/negotiate";
 import { markdownPath } from "@/lib/site";
 
@@ -7,23 +8,27 @@ import { markdownPath } from "@/lib/site";
 // next.config rewrite, because header rewrites cannot parse q-values or
 // compare media types.
 //
-// Known gap: Next overwrites `Vary` on the prerendered HTML, so only the
-// Markdown response reliably carries `Vary: Accept`. On Vercel the proxy runs
-// before the cache, so the two representations are cached under different
-// paths; a shared cache that ignores routing would need `Vary: Accept` on the
-// HTML too. tests/agent-compat.test.mjs tracks this as a todo.
+// Two deliberate choices:
+// - Markdown is returned directly instead of rewritten. A rewrite makes Next
+//   fetch the destination over the request's own protocol, which returns 500
+//   behind a TLS-terminating proxy (`X-Forwarded-Proto: https`).
+// - Next overwrites `Vary` on the prerendered HTML, so the HTML cannot say it
+//   varies on Accept. Rather than let a shared cache store HTML under a URL
+//   that also serves Markdown, the HTML response is `private, no-store`.
+//   The Markdown response is cacheable and carries `Vary: Accept`.
 export function proxy(request: NextRequest) {
-  const markdown = prefersMarkdown(request.headers.get("accept"));
-  const response = markdown
-    ? NextResponse.rewrite(new URL(markdownPath("/"), request.url))
-    : NextResponse.next();
-  response.headers.append("Vary", "Accept");
-  if (!markdown) {
-    response.headers.set(
-      "Link",
-      `<${markdownPath("/")}>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain"`,
-    );
+  if (prefersMarkdown(request.headers.get("accept"))) {
+    const response = markdownResponse("/", homeMarkdown());
+    response.headers.set("Vary", "Accept");
+    return response;
   }
+  const response = NextResponse.next();
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.append("Vary", "Accept");
+  response.headers.set(
+    "Link",
+    `<${markdownPath("/")}>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain"`,
+  );
   return response;
 }
 

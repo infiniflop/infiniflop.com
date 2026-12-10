@@ -230,21 +230,21 @@ describe("llms.txt", () => {
   // Off-site checks need network and the app/docs repos to be live, so they are
   // opt-in. Redirects are not followed: a login redirect must not count as OK.
   const EXTERNAL = {
-    "https://docs.infiniview.dev/llms.txt": { status: 200, type: /^text\/(plain|markdown)/, body: /^# \S/ },
-    "https://app.infiniview.dev/llms.txt": { status: 200, type: /^text\/(plain|markdown)/, body: /^# \S/ },
-    "https://app.infiniview.dev/auth.md": { status: 200, type: /^text\/markdown/, body: /\S/ },
+    "https://docs.infiniview.dev/llms.txt": { status: 200, type: /^text\/(?:plain|markdown)(?:\s*;|$)/, body: /^# \S/ },
+    "https://app.infiniview.dev/llms.txt": { status: 200, type: /^text\/(?:plain|markdown)(?:\s*;|$)/, body: /^# \S/ },
+    "https://app.infiniview.dev/auth.md": { status: 200, type: /^text\/markdown(?:\s*;|$)/, body: /\S/ },
     "https://app.infiniview.dev/.well-known/api-catalog": {
       status: 200,
-      type: /^application\/linkset\+json/,
+      type: /^application\/linkset\+json(?:\s*;|$)/,
       json: (j) => Array.isArray(j.linkset),
     },
     "https://app.infiniview.dev/api/v1/openapi.json": {
       status: 200,
-      type: /^application\/json/,
+      type: /^application\/json(?:\s*;|$)/,
       json: (j) => typeof j.openapi === "string" && /^3\.1/.test(j.openapi),
     },
     // Unauthenticated MCP must challenge, pointing at protected-resource metadata (RFC 9728).
-    "https://app.infiniview.dev/mcp": { status: 401, wwwAuthenticate: /Bearer[^]*resource_metadata=/i },
+    "https://app.infiniview.dev/mcp": { status: 401, wwwAuthenticate: /^Bearer\b[^]*\bresource_metadata="https:\/\/[^"\s]+"/i },
   };
 
   it("optionally checks each app/docs endpoint is live and well-formed (CHECK_EXTERNAL=1)", { skip: !process.env.CHECK_EXTERNAL }, async () => {
@@ -318,20 +318,38 @@ describe("HTML page discovery and Accept negotiation", () => {
     assert.match(await res.text(), /<link rel="alternate" type="text\/markdown" href="https:\/\/infiniflop\.com\/index\.html\.md"\/>/);
   });
 
-  it("returns Markdown for Accept: text/markdown, varying on Accept", async () => {
+  const varyTokens = (res) =>
+    (res.headers.get("vary") ?? "").split(",").map((t) => t.trim().toLowerCase());
+
+  it("returns Markdown for Accept: text/markdown, cacheable and varying on Accept", async () => {
     const res = await get("/", { headers: { Accept: "text/markdown, text/html;q=0.5" } });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "text/markdown; charset=utf-8");
-    assert.match(res.headers.get("vary") ?? "", /\bAccept\b/);
+    assert.ok(varyTokens(res).includes("accept"), `Vary: ${res.headers.get("vary")}`);
+    assert.equal(res.headers.get("link"), `<${SITE_URL}>; rel="canonical"`);
     assert.match(await res.text(), /^# Infiniflop Labs\n/);
   });
 
-  // Next overwrites Vary on prerendered HTML, so this does not hold yet. A todo
-  // test reports the gap without failing the suite, and starts passing if Next
-  // (or a later change) fixes it. Re-check on a real Vercel deploy.
-  it("HTML response also varies on Accept", { todo: "Next overwrites Vary on prerendered HTML" }, async () => {
+  // Next overwrites Vary on prerendered HTML, so the HTML must not be storable
+  // by a shared cache unless it varies on Accept (exact token, not Accept-Encoding).
+  it("HTML for / either varies on Accept or is not storable by shared caches", async () => {
     const res = await get("/", { headers: { Accept: "text/html" } });
-    assert.match(res.headers.get("vary") ?? "", /\bAccept\b(?!-)/);
+    const cc = (res.headers.get("cache-control") ?? "").toLowerCase();
+    assert.ok(
+      varyTokens(res).includes("accept") || /\bno-store\b|\bprivate\b/.test(cc),
+      `Vary: ${res.headers.get("vary")}; Cache-Control: ${cc}`,
+    );
+  });
+
+  it("serves Markdown for GET and HEAD behind a TLS-terminating proxy", async () => {
+    const headers = { Accept: "text/markdown", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "infiniflop.com" };
+    const get_ = await get("/", { headers });
+    assert.equal(get_.status, 200);
+    assert.equal(get_.headers.get("content-type"), "text/markdown; charset=utf-8");
+    const head = await get("/", { method: "HEAD", headers });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-type"), "text/markdown; charset=utf-8");
+    assert.equal(await head.text(), "");
   });
 
   const negotiation = [
@@ -343,6 +361,10 @@ describe("HTML page discovery and Accept negotiation", () => {
     ["text/html;q=1, text/markdown;q=0.1", "html"],
     ["text/html, text/markdown;q=0", "html"],
     ["text/markdown-extra, text/html", "html"],
+    ["text/html;level=1, text/markdown;q=0.5", "md"], // no level=1 HTML on offer
+    ['text/html;profile="a,text/markdown,b"', "html"], // quoted comma is not a separator
+    ["text/html, text/markdown;q=0.0000", "html"], // malformed weight: range discarded
+    ["text/html, text/markdown;q=1.5", "html"],
     ["text/*", "html"],
     ["*/*", "html"],
     ["text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "html"],
