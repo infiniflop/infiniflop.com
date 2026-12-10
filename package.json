@@ -7,7 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:agent": "node --test \"tests/**/*.test.mjs\"",
+    "verify:agent": "pnpm build && pnpm test:agent"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

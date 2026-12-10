@@ -6,6 +6,9 @@ export const SITE_NAME = "Infiniflop Labs";
 export const SITE_DESCRIPTION =
   "We build developer tools. Infiniview is AI-powered code review and security testing that probes and stress-tests your code in cloud sandboxes.";
 export const SITE_LOCALE = "en_US";
+/** Home page body copy. Shared by page.tsx and the Markdown mirror so they cannot drift. */
+export const HOME_TAGLINE =
+  "AI-powered code review and security testing. Agents that review, probe, and stress-test your code in cloud sandboxes.";
 export const TWITTER_SITE = "@infiniflop";
 
 /** Indexable routes. Feeds sitemap.xml; add each new page here. */
@@ -20,6 +23,16 @@ export const SOCIAL_PROFILES = [
   "https://x.com/infiniflop",
   "https://github.com/infiniflop",
 ] as const;
+
+/**
+ * Path of the Markdown mirror of a route. The root follows the llms.txt
+ * convention for URLs with no file name (`/index.html.md`); other routes get
+ * `.md` appended. Each mirror needs its own route handler (see
+ * src/app/index.html.md/route.ts) and an entry in MARKDOWN_PAGES.
+ */
+export function markdownPath(path: string): string {
+  return path === "/" ? "/index.html.md" : `${path}.md`;
+}
 
 /**
  * Absolute production URL for a route path. The root is the bare origin, which
@@ -67,7 +80,11 @@ export function pageMetadata({
   return {
     ...(title ? { title } : {}),
     description,
-    alternates: { canonical: path },
+    alternates: {
+      canonical: path,
+      // Advertises the Markdown mirror as <link rel="alternate" type="text/markdown">.
+      types: { "text/markdown": markdownPath(path) },
+    },
     // Explicit so every indexable page states its policy. Not set in the
     // layout: Next.js adds its own noindex to the 404 page, and a layout-level
     // index tag would contradict it.
