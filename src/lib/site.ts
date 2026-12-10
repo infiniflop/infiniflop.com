@@ -26,12 +26,12 @@ export const SOCIAL_PROFILES = [
 
 /**
  * Path of the Markdown mirror of a route. The root follows the llms.txt
- * convention for URLs with no file name (`/index.html.md`); other routes get
- * `.md` appended. Each mirror needs its own route handler (see
- * src/app/index.html.md/route.ts) and an entry in MARKDOWN_PAGES.
+ * convention for URLs with no file name (`/index.md`); other routes get `.md`
+ * appended. Each mirror needs its own route handler (see
+ * src/app/index.md/route.ts) and an entry in MARKDOWN_PAGES.
  */
 export function markdownPath(path: string): string {
-  return path === "/" ? "/index.html.md" : `${path}.md`;
+  return path === "/" ? "/index.md" : `${path}.md`;
 }
 
 /**

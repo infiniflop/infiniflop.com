@@ -1,7 +1,8 @@
 /**
  * Black-box checks for the agent-compat files, run against the production
  * build served by `next start`: robots.txt (+ Content Signals), llms.txt, the
- * Markdown mirror and Accept negotiation, with status codes and content types.
+ * Markdown mirror (/index.md) and the cacheable home page, with status codes and
+ * content types.
  *
  *   pnpm verify:agent                  build, then run these checks
  *   pnpm test:agent                    run against an existing build
@@ -18,9 +19,12 @@ const root = new URL("..", import.meta.url);
 const require = createRequire(import.meta.url);
 
 const SITE_URL = "https://infiniflop.com";
+// Origin of the absolute links in llms.txt (decided: infiniview.dev).
+const AGENT_URL = "https://infiniview.dev";
 const SIGNAL = "search=yes, ai-input=yes, ai-train=no";
-// Expected policy while ai-train=no. Training-only tokens are disallowed;
-// search and user-triggered tokens stay allowed.
+// Decided policy: no AI training on marketing pages (this site), so ai-train=no.
+// Training-only tokens are disallowed; search and user-triggered tokens stay
+// allowed. Docs (docs.infiniview.dev) allow training via the docs repo.
 const TRAIN_ONLY = ["GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot"];
 const ALLOWED = ["OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User", "PerplexityBot"];
 
@@ -180,7 +184,7 @@ describe("llms.txt", () => {
     assert.match(lines[0], /^# \S/, "first line must be an H1");
     assert.equal(text.match(/^# /gm).length, 1, "exactly one H1");
     assert.match(lines[2], /^> \S/, "blockquote summary follows the H1");
-    assert.ok(lines.includes(`Base URL: ${SITE_URL}`), "Base URL line");
+    assert.ok(lines.includes(`Base URL: ${AGENT_URL}`), "Base URL line");
     const sections = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
     for (const name of ["Product", "Docs", "API and MCP", "Agent access", "Policies"]) {
       assert.ok(sections.includes(name), `missing section: ${name}`);
@@ -210,8 +214,16 @@ describe("llms.txt", () => {
     }
   });
 
+  it("links the Markdown home page at /index.md on the infiniview.dev domain", () => {
+    assert.ok(
+      links.some((l) => l.url === `${AGENT_URL}/index.md`),
+      "missing /index.md link",
+    );
+    assert.doesNotMatch(text, /infiniflop\.com/, "llms.txt must use infiniview.dev, not infiniflop.com");
+  });
+
   it("serves every on-site link with a sensible status and content type", async () => {
-    const own = links.filter((l) => l.url.startsWith(`${SITE_URL}/`) || l.url === SITE_URL);
+    const own = links.filter((l) => l.url.startsWith(`${AGENT_URL}/`) || l.url === AGENT_URL);
     assert.ok(own.length >= 3, "expected several on-site links");
     for (const l of own) {
       const res = await get(new URL(l.url).pathname);
@@ -280,8 +292,8 @@ describe("llms.txt", () => {
 });
 
 describe("Markdown mirror", () => {
-  it("serves /index.html.md as text/markdown with a canonical Link", async () => {
-    const res = await get("/index.html.md");
+  it("serves /index.md as text/markdown with a canonical Link", async () => {
+    const res = await get("/index.md");
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "text/markdown; charset=utf-8");
     assert.match(res.headers.get("cache-control") ?? "", /public.*max-age=300/);
@@ -292,12 +304,19 @@ describe("Markdown mirror", () => {
     assert.doesNotMatch(md, /<[a-z][\s\S]*>/i, "no HTML tags in Markdown");
   });
 
+  it("answers HEAD for /index.md", async () => {
+    const res = await get("/index.md", { method: "HEAD" });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "text/markdown; charset=utf-8");
+    assert.equal(await res.text(), "");
+  });
+
   it("mirrors the page copy (tagline shared with page.tsx)", async () => {
     const site = readFileSync(new URL("src/lib/site.ts", root), "utf8");
     const tagline = site.match(/HOME_TAGLINE =\s*"([^"]+)"/)?.[1];
     assert.ok(tagline, "could not read HOME_TAGLINE from src/lib/site.ts");
     const html = await (await get("/")).text();
-    const md = await (await get("/index.html.md")).text();
+    const md = await (await get("/index.md")).text();
     assert.ok(html.includes(tagline), "tagline missing from HTML");
     assert.ok(md.includes(tagline), "tagline missing from Markdown");
   });
@@ -307,80 +326,29 @@ describe("Markdown mirror", () => {
   });
 });
 
-describe("HTML page discovery and Accept negotiation", () => {
-  it("advertises the mirror and llms.txt in Link headers and <link> tags", async () => {
-    const res = await get("/", { headers: { Accept: "text/html" } });
-    assert.equal(res.status, 200);
-    assert.match(res.headers.get("content-type") ?? "", /^text\/html/);
-    const link = res.headers.get("link") ?? "";
-    assert.match(link, /<\/index\.html\.md>; rel="alternate"; type="text\/markdown"/);
-    assert.match(link, /<\/llms\.txt>; rel="describedby"/);
-    assert.match(await res.text(), /<link rel="alternate" type="text\/markdown" href="https:\/\/infiniflop\.com\/index\.html\.md"\/>/);
-  });
-
+describe("HTML home page", () => {
   const varyTokens = (res) =>
     (res.headers.get("vary") ?? "").split(",").map((t) => t.trim().toLowerCase());
 
-  it("returns Markdown for Accept: text/markdown, cacheable and varying on Accept", async () => {
-    const res = await get("/", { headers: { Accept: "text/markdown, text/html;q=0.5" } });
+  it("advertises the mirror and llms.txt in Link headers and <link> tags", async () => {
+    const res = await get("/");
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get("content-type"), "text/markdown; charset=utf-8");
-    assert.ok(varyTokens(res).includes("accept"), `Vary: ${res.headers.get("vary")}`);
-    assert.equal(res.headers.get("link"), `<${SITE_URL}>; rel="canonical"`);
-    assert.match(await res.text(), /^# Infiniflop Labs\n/);
-  });
-
-  // Next overwrites Vary on prerendered HTML, so the HTML must not be storable
-  // by a shared cache unless it varies on Accept (exact token, not Accept-Encoding).
-  it("HTML for / either varies on Accept or is not storable by shared caches", async () => {
-    const res = await get("/", { headers: { Accept: "text/html" } });
-    const cc = (res.headers.get("cache-control") ?? "").toLowerCase();
-    assert.ok(
-      varyTokens(res).includes("accept") || /\bno-store\b|\bprivate\b/.test(cc),
-      `Vary: ${res.headers.get("vary")}; Cache-Control: ${cc}`,
-    );
-  });
-
-  it("serves Markdown for GET and HEAD behind a TLS-terminating proxy", async () => {
-    const headers = { Accept: "text/markdown", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "infiniflop.com" };
-    const get_ = await get("/", { headers });
-    assert.equal(get_.status, 200);
-    assert.equal(get_.headers.get("content-type"), "text/markdown; charset=utf-8");
-    const head = await get("/", { method: "HEAD", headers });
-    assert.equal(head.status, 200);
-    assert.equal(head.headers.get("content-type"), "text/markdown; charset=utf-8");
-    assert.equal(await head.text(), "");
-  });
-
-  const negotiation = [
-    // [Accept header, expected representation]
-    ["text/markdown", "md"],
-    ["Text/Markdown", "md"],
-    ["text/markdown;q=0.9, text/html;q=0.8", "md"],
-    ["text/html, text/markdown", "md"], // explicit and tied: markdown
-    ["text/html;q=1, text/markdown;q=0.1", "html"],
-    ["text/html, text/markdown;q=0", "html"],
-    ["text/markdown-extra, text/html", "html"],
-    ["text/html;level=1, text/markdown;q=0.5", "md"], // no level=1 HTML on offer
-    ['text/html;profile="a,text/markdown,b"', "html"], // quoted comma is not a separator
-    ["text/html, text/markdown;q=0.0000", "html"], // malformed weight: range discarded
-    ["text/html, text/markdown;q=1.5", "html"],
-    ["text/*", "html"],
-    ["*/*", "html"],
-    ["text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "html"],
-  ];
-  for (const [accept, want] of negotiation) {
-    it(`Accept: ${accept} -> ${want}`, async () => {
-      const res = await get("/", { headers: { Accept: accept } });
-      assert.equal(res.status, 200);
-      const type = res.headers.get("content-type") ?? "";
-      if (want === "md") assert.equal(type, "text/markdown; charset=utf-8");
-      else assert.match(type, /^text\/html/);
-    });
-  }
-
-  it("serves HTML when there is no Accept header", async () => {
-    const res = await get("/", { headers: { Accept: "" } });
     assert.match(res.headers.get("content-type") ?? "", /^text\/html/);
+    const link = res.headers.get("link") ?? "";
+    assert.match(link, /<\/index\.md>; rel="alternate"; type="text\/markdown"/);
+    assert.match(link, /<\/llms\.txt>; rel="describedby"/);
+    assert.match(await res.text(), /<link rel="alternate" type="text\/markdown" href="https:\/\/infiniflop\.com\/index\.md"\/>/);
+  });
+
+  // No content negotiation on "/": every Accept gets the same cacheable HTML.
+  it("ignores Accept: text/markdown and stays CDN-cacheable", async () => {
+    for (const accept of ["text/markdown", "text/markdown, text/html;q=0.5", "text/html", "*/*"]) {
+      const res = await get("/", { headers: { Accept: accept } });
+      assert.equal(res.status, 200, accept);
+      assert.match(res.headers.get("content-type") ?? "", /^text\/html/, accept);
+      const cc = (res.headers.get("cache-control") ?? "").toLowerCase();
+      assert.doesNotMatch(cc, /\bno-store\b|\bprivate\b|\bno-cache\b/, `${accept}: Cache-Control: ${cc}`);
+      assert.ok(!varyTokens(res).includes("accept"), `${accept}: Vary: ${res.headers.get("vary")}`);
+    }
   });
 });

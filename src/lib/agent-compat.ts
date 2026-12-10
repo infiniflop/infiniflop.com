@@ -10,7 +10,6 @@ import {
   PRODUCT_NAME,
   PRODUCT_URL,
   SITE_NAME,
-  SITE_URL,
   SOCIAL_PROFILES,
   absoluteUrl,
   markdownPath,
@@ -23,9 +22,11 @@ import {
 /**
  * Content Signals (https://contentsignals.org/) for this site.
  *
- * DEFAULT, NOT FINAL: training use is "no" until Arav confirms the policy.
- * Flipping `aiTrain` to true is the only change needed: it updates the
- * Content-Signal lines and re-allows the training-only crawlers below.
+ * Policy (decided by Arav): AI training is NOT allowed on the marketing pages
+ * served from this site, and IS allowed on the docs (DOCS_ORIGIN, which
+ * publishes its own robots.txt from the docs repo). So this file says
+ * `ai-train=no` and disallows the training-only crawlers below; search and
+ * AI-input stay allowed. Changing `aiTrain` changes both.
  */
 export const CONTENT_SIGNALS = {
   /** Building a search index and returning links/snippets. */
@@ -116,6 +117,16 @@ export const AGENT_ENDPOINTS = [
 /** Pages with a Markdown mirror. Keep in step with SITE_PATHS in site.ts. */
 export const MARKDOWN_PAGES = ["/"] as const;
 
+/**
+ * Origin used for the absolute links in llms.txt and the Markdown mirror's
+ * agent pointers (decided by Arav: infiniview.dev, not SITE_URL). The mirror's
+ * canonical Link, robots.txt Sitemap line and sitemap.xml stay on SITE_URL so
+ * they match the HTML page's canonical URL.
+ */
+export function agentUrl(path: string): string {
+  return path === "/" ? PRODUCT_URL : `${PRODUCT_URL}${path}`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Response helpers                                                           */
 /* -------------------------------------------------------------------------- */
@@ -195,13 +206,13 @@ export function llmsTxt(): string {
     "",
     `> ${SITE_NAME} builds developer tools. ${PRODUCT_NAME} is AI-powered code review and security testing that probes and stress-tests code in cloud sandboxes. It scans web apps, TUIs, APIs, backends, CLIs and packages (not native apps). ${PRODUCT_NAME} is in early access and invite only.`,
     "",
-    `Base URL: ${SITE_URL}`,
+    `Base URL: ${PRODUCT_URL}`,
     "",
     `This site is a single page. The product, documentation, API and MCP server live on ${PRODUCT_NAME} hosts, linked below. ${PRODUCT_NAME} accounts are invite only during early access: an agent signs up on behalf of an existing user, who approves it, and agents cannot request invites for people. Ask your user to request an invite at ${PRODUCT_URL}.`,
     "",
     "## Product",
     "",
-    link(SITE_NAME, absoluteUrl(markdownPath("/")), "Home page as Markdown: who we are and what we are building"),
+    link(SITE_NAME, agentUrl(markdownPath("/")), "Home page as Markdown: who we are and what we are building"),
     link(PRODUCT_NAME, PRODUCT_URL, "Product site (early access, invite only)"),
     "",
     "## Docs",
@@ -218,8 +229,8 @@ export function llmsTxt(): string {
     "",
     "## Policies",
     "",
-    link("robots.txt", absoluteUrl("/robots.txt"), `Crawler rules and Content Signals (${contentSignalValue()})`),
-    link("Sitemap", absoluteUrl("/sitemap.xml"), "Indexable pages"),
+    link("robots.txt", agentUrl("/robots.txt"), `Crawler rules and Content Signals (${contentSignalValue()})`),
+    link("Sitemap", agentUrl("/sitemap.xml"), "Indexable pages"),
     "",
     "## Optional",
     "",
@@ -251,8 +262,8 @@ export function homeMarkdown(): string {
     "",
     "## For agents",
     "",
-    `- [llms.txt](${absoluteUrl("/llms.txt")}): index of this site and the ${PRODUCT_NAME} agent endpoints`,
-    `- [robots.txt](${absoluteUrl("/robots.txt")}): crawler rules and Content Signals`,
+    `- [llms.txt](${agentUrl("/llms.txt")}): index of this site and the ${PRODUCT_NAME} agent endpoints`,
+    `- [robots.txt](${agentUrl("/robots.txt")}): crawler rules and Content Signals`,
     "",
   ].join("\n");
 }
