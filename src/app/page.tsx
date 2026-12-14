@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { pageMetadata } from "@/lib/site";
+import { HOME_TAGLINE, pageMetadata } from "@/lib/site";
 import { homeStructuredData } from "@/lib/structured-data";
 
 export const metadata: Metadata = pageMetadata({ path: "/" });
@@ -34,7 +34,7 @@ export default function Home() {
         </h1>
 
         <p className="mt-5 sm:mt-6 text-text-secondary text-base sm:text-lg leading-relaxed max-w-[480px]">
-          AI-powered code review and security testing. Agents that review, probe, and stress-test your code in cloud sandboxes.
+          {HOME_TAGLINE}
         </p>
 
         <Link
