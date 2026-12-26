@@ -100,6 +100,57 @@ after(() => {
   server?.kill("SIGTERM");
 });
 
+describe("metadata images", () => {
+  async function pixels(path) {
+    const res = await get(path);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get("content-type"), "image/png");
+    const sharp = createRequire(require.resolve("next/package.json"))("sharp");
+    return sharp(await res.arrayBuffer()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  }
+
+  it("keeps the maskable icon's mark inside the manifest's 40% safe radius", async () => {
+    const { icons } = await (await get("/manifest.webmanifest")).json();
+    const icon = icons.find(({ purpose }) => purpose === "maskable");
+    assert.ok(icon);
+    const { data, info: { width, height } } = await pixels(icon.src);
+    assert.equal(icon.sizes, `${width}x${height}`);
+    const radius = Math.min(width, height) * 0.4;
+    const background = data.readUInt32BE(0);
+    let mark = 0;
+    let clipped = 0;
+    for (let i = 0; i < width * height; i++) {
+      if (data.readUInt32BE(i * 4) === background) continue;
+      mark++;
+      const x = i % width + 0.5 - width / 2;
+      const y = Math.floor(i / width) + 0.5 - height / 2;
+      if (x * x + y * y > radius * radius) clipped++;
+    }
+    assert.ok(mark > 0);
+    assert.equal(clipped, 0, `${clipped} mark pixels outside the safe zone`);
+  });
+
+  it("renders the domain in both share card footers with at least 4.5:1 contrast", async () => {
+    const linear = (byte) => {
+      const c = byte / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    for (const path of ["/opengraph-image", "/twitter-image"]) {
+      const { data, info: { width, height } } = await pixels(path);
+      // The bottom tenth contains only the domain on a solid background.
+      let darkest = 1;
+      let lightest = 0;
+      for (let i = Math.floor(height * 0.9) * width * 4; i < data.length; i += 4) {
+        const l = 0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]);
+        darkest = Math.min(darkest, l);
+        lightest = Math.max(lightest, l);
+      }
+      const ratio = (lightest + 0.05) / (darkest + 0.05);
+      assert.ok(ratio >= 4.5, `${path} footer contrast ${ratio}:1`);
+    }
+  });
+});
+
 describe("robots.txt", () => {
   it("is served as cacheable text/plain", async () => {
     const res = await get("/robots.txt");

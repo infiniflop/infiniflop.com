@@ -10,7 +10,7 @@ const BG = "#07080b";
 const BORDER = "#1a1d24";
 const TEXT = "#f4f5f1";
 const TEXT_SECONDARY = "#9ca0ab";
-const TEXT_MUTED = "#727682";
+const TEXT_MUTED = "#808491";
 const LIME = "#d2fb5a";
 
 const fontsDir = join(process.cwd(), "src/assets/fonts");
