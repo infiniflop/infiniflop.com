@@ -55,7 +55,13 @@ export const viewport: Viewport = {
   ],
 };
 
-const themeInitScript = `(function(){try{var s=localStorage.getItem('theme');var t=s==='light'||s==='dark'?s:(window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');if(t==='light')document.documentElement.classList.add('light');}catch(e){}})();`;
+const themeInitScript = `(function() {
+  var saved;
+  try { saved = localStorage.getItem('theme'); } catch {}
+  if (saved === 'light' || (saved !== 'dark' && window.matchMedia('(prefers-color-scheme: light)').matches)) {
+    document.documentElement.classList.add('light');
+  }
+})();`;
 
 export default function RootLayout({
   children,

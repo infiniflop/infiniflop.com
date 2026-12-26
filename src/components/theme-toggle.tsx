@@ -23,6 +23,7 @@ function getServerSnapshot(): null {
 
 export function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  if (theme === null) return null;
 
   const toggle = () => {
     const next: Theme = document.documentElement.classList.contains("light")
@@ -35,11 +36,7 @@ export function ThemeToggle() {
   };
 
   const isDark = theme === "dark";
-  const label = theme === null
-    ? "Toggle theme"
-    : isDark
-      ? "Switch to light mode"
-      : "Switch to dark mode";
+  const label = isDark ? "Switch to light mode" : "Switch to dark mode";
 
   return (
     <button
@@ -49,9 +46,7 @@ export function ThemeToggle() {
       title={label}
       className="flex items-center justify-center w-9 h-9 text-text-muted transition-colors hover:text-lime"
     >
-      {theme === null ? (
-        <span className="block w-[15px] h-[15px]" aria-hidden />
-      ) : isDark ? (
+      {isDark ? (
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <circle cx="12" cy="12" r="4" />
           <path d="M12 2v2" /><path d="M12 20v2" />
