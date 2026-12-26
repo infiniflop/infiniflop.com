@@ -12,8 +12,9 @@
   --color-border-accent: #2a2e38;
   --color-text: #f4f5f1;
   --color-text-secondary: #9ca0ab;
-  --color-text-muted: #727682;
+  --color-text-muted: #777b87;
   --color-lime: #d2fb5a;
+  --color-on-lime: #07080b;
   --color-lime-glow: rgba(210, 251, 90, 0.15);
 }
 
@@ -28,7 +29,7 @@
   --color-border-accent: #c8c8b6;
   --color-text: #0c0d11;
   --color-text-secondary: #4d5159;
-  --color-text-muted: #7d818b;
+  --color-text-muted: #6c707a;
 
   color-scheme: light;
 }
@@ -36,13 +37,10 @@
 .light .text-lime { color: #5e7c0f; }
 .light .hover\:text-lime:hover { color: #5e7c0f; }
 
-.light ::selection {
-  background: var(--color-lime);
-  color: #07080b;
-}
-
-html {
-  scroll-behavior: smooth;
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
@@ -57,5 +55,5 @@ body {
 
 ::selection {
   background: var(--color-lime);
-  color: var(--color-bg);
+  color: var(--color-on-lime);
 }

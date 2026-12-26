@@ -8,6 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/**/*.test.mjs\" tests/home.browser.mjs",
     "test:agent": "node --test \"tests/**/*.test.mjs\"",
     "verify:agent": "pnpm build && pnpm test:agent"
   },
@@ -26,6 +28,7 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.2",
+    "playwright": "1.66.1",
     "tailwindcss": "^4.3.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },

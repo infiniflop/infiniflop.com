@@ -39,7 +39,7 @@ export default function Home() {
 
         <Link
           href="https://infiniview.dev"
-          className="mt-8 sm:mt-10 inline-block bg-lime text-bg font-bold text-[14px] sm:text-[15px] px-6 sm:px-7 py-4 tracking-[-0.01em] transition-[transform,box-shadow] duration-150 hover:translate-x-[-2px] hover:translate-y-[-2px] hover:shadow-[4px_4px_0_var(--color-bg),4px_4px_0_1px_var(--color-lime)] active:scale-[0.97]"
+          className="mt-8 sm:mt-10 inline-block bg-lime text-on-lime font-bold text-[14px] sm:text-[15px] px-6 sm:px-7 py-4 tracking-[-0.01em] motion-safe:transition-[transform,box-shadow] motion-safe:duration-150 motion-safe:hover:translate-x-[-2px] motion-safe:hover:translate-y-[-2px] hover:shadow-[4px_4px_0_var(--color-bg),4px_4px_0_1px_var(--color-lime)] motion-safe:active:scale-[0.97]"
         >
           CHECK OUT INFINIVIEW →
         </Link>
